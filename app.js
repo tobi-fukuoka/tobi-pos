@@ -118,9 +118,11 @@ const Reg = {
   renderCats() {
     const cats = ['すべて', ...new Set(S.products.map(p => p.category))];
     if (!cats.includes(S.cat)) S.cat = 'すべて';
-    $('cat-bar').innerHTML = cats.map(c =>
-      `<button class="${c === S.cat ? 'act' : ''}" onclick="Reg.setCat('${esc(c)}')">${esc(c)}</button>`).join('');
+    Reg._cats = cats;   // 「'」等を含むカテゴリ名でも壊れないよう番号で参照
+    $('cat-bar').innerHTML = cats.map((c, i) =>
+      `<button class="${c === S.cat ? 'act' : ''}" onclick="Reg.setCatIdx(${i})">${esc(c)}</button>`).join('');
   },
+  setCatIdx(i) { Reg.setCat(Reg._cats[i]); },
   setCat(c) { S.cat = c; Reg.renderCats(); Reg.renderGrid(); },
   renderGrid() {
     const list = S.products.filter(p => S.cat === 'すべて' || p.category === S.cat);
@@ -281,22 +283,29 @@ const CO = {
     $('co-done').disabled = chg < 0 || t <= 0;
   },
   async done() {
-    const c = cartCalc();
-    const txNo = (await DB.getMeta('txCounter', 0)) + 1;
-    await DB.setMeta('txCounter', txNo);
-    const sale = {
-      txNo, ts: Date.now(),
-      staffId: S.curStaff.id, staffName: S.curStaff.name,
-      items: S.cart.map(l => { const lc = lineCalc(l); return { ...l, lineTotal: lc.total, lineDisc: lc.disc }; }),
-      subtotal: c.sub, discountTotal: c.disc, total: c.total, tax: c.tax,
-      cash: CO.cash, change: CO.cash - c.total, refunded: false
-    };
-    sale.id = await DB.put('sales', sale);
-    S.sales.push(sale);
-    S.cart = []; Reg.renderCart();
-    UI.close('m-co');
-    $('rcpt-body').innerHTML = receiptHTML(sale);
-    UI.open('m-rcpt');
+    if (CO._busy) return;                    // 二度押しによる二重記録を防止
+    CO._busy = true;
+    $('co-done').disabled = true;
+    try {
+      const c = cartCalc();
+      const txNo = (await DB.getMeta('txCounter', 0)) + 1;
+      await DB.setMeta('txCounter', txNo);
+      const sale = {
+        txNo, ts: Date.now(),
+        staffId: S.curStaff.id, staffName: S.curStaff.name,
+        items: S.cart.map(l => { const lc = lineCalc(l); return { ...l, lineTotal: lc.total, lineDisc: lc.disc }; }),
+        subtotal: c.sub, discountTotal: c.disc, total: c.total, tax: c.tax,
+        cash: CO.cash, change: CO.cash - c.total, refunded: false
+      };
+      sale.id = await DB.put('sales', sale);
+      S.sales.push(sale);
+      S.cart = []; Reg.renderCart();
+      UI.close('m-co');
+      $('rcpt-body').innerHTML = receiptHTML(sale);
+      UI.open('m-rcpt');
+    } finally {
+      CO._busy = false;
+    }
   }
 };
 
@@ -369,6 +378,7 @@ const Prod = {
     if (!name || !cat || !(price >= 0)) { UI.toast('商品名・カテゴリ・価格を入力してください'); return; }
     const taxMode = Prod.taxMode;
     const p = Prod.editId ? S.products.find(x => x.id === Prod.editId) : { };
+    if (Prod.editId && !p) { UI.toast('編集対象が見つかりませんでした'); UI.close('m-prod'); return; }
     Object.assign(p, { name, category: cat, price, taxMode });
     p.id = await DB.put('products', Prod.editId ? p : { name, category: cat, price, taxMode });
     if (!Prod.editId) S.products.push({ id: p.id, name, category: cat, price, taxMode });
@@ -594,8 +604,12 @@ const CSVImp = {
     const isCat   = h => /カテゴリ|分類/.test(h);
     const isTax   = h => /税/.test(h) && !isPrice(h);
     const isName  = h => /商品名|品名|名称|名前|名/.test(h);
-    const head = rows[0].map(h => h.trim());
-    const hasHeader = head.some(h => isName(h) || isCat(h) || isPrice(h) || isTax(h));
+    const head = rows[0].map(h => String(h).trim());
+    // 見出し行の判定：キーワードを含み、かつ数値（価格）を1つも含まない行のみ見出しとみなす
+    // （「名村〜」など商品名にキーワード文字を含む場合の誤判定を防ぐ）
+    const headHasKeyword = head.some(h => isName(h) || isCat(h) || isPrice(h) || isTax(h));
+    const headHasNumber = head.some(c => Number.isFinite(CSVImp.toPrice(c)));
+    const hasHeader = headHasKeyword && !headHasNumber;
     let idx = { name: 0, cat: 1, price: 2, tax: 3 };
     let data = rows;
     if (hasHeader) {
@@ -656,14 +670,20 @@ const CSVImp = {
   },
   async apply() {
     let nNew = 0, nUpd = 0;
+    const addedInThisImport = new Map();   // CSV内の同名重複は後の行で上書き（二重登録防止）
     for (const it of CSVImp.items) {
+      const k = CSVImp.key(it.name);
       if (it.mode === 'update' && it.existId != null) {
         const p = S.products.find(x => x.id === it.existId);
         if (p) { p.name = it.name; p.category = it.cat; p.price = it.price; p.taxMode = it.tax; await DB.put('products', p); nUpd++; }
+      } else if (addedInThisImport.has(k)) {
+        const p = addedInThisImport.get(k);
+        p.category = it.cat; p.price = it.price; p.taxMode = it.tax;
+        await DB.put('products', p); nUpd++;
       } else {
         const rec = { name: it.name, category: it.cat, price: it.price, taxMode: it.tax };
         rec.id = await DB.put('products', rec);
-        S.products.push(rec); nNew++;
+        S.products.push(rec); addedInThisImport.set(k, rec); nNew++;
       }
     }
     UI.close('m-csv');
@@ -737,13 +757,14 @@ const AIP = {
         messages: [{ role: 'user', content: [
           { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: b64 } },
           { type: 'text', text:
-`この画像は小売店の商品価格変更表です。商品名と新しい価格（税込・円）を読み取ってください。
+`この画像は小売店の商品価格変更表です。商品名と新しい価格を読み取ってください。
 
 出力は次のJSON配列「のみ」。説明文・Markdownコードブロックは一切不要です。
 [{"name":"商品名","price":1234}]
 
 注意：
 - 価格が複数列ある場合は「新価格」「変更後」にあたる列を使う
+- 価格は表に書かれている数値をそのまま使う（税込/税抜の変換はしない）
 - カンマや円記号は除いた整数にする
 - 読み取れない行は含めない`
           }
@@ -787,14 +808,16 @@ const AIP = {
       <table class="ai-prev"><tr><th></th><th>読み取った商品名</th><th>対象商品</th><th>価格</th></tr>
       ${AIP.results.map((r, i) => {
         const p = S.products.find(x => x.id === r.pid);
+        const taxLb = p ? `<span style="color:var(--sub);font-size:11px">（${p.taxMode === 'ex' ? '税抜' : '税込'}）</span>` : '';
         return `<tr>
           <td><input type="checkbox" ${r.use ? 'checked' : ''} onchange="AIP.results[${i}].use=this.checked" style="width:20px;height:20px"></td>
           <td>${esc(r.read)}</td>
           <td><select onchange="AIP.results[${i}].pid=Number(this.value)">${opts(r.pid)}</select></td>
-          <td class="num">${p ? `<span class="old">${yen(p.price)}</span> → ` : ''}<span class="new">${yen(r.price)}</span></td>
+          <td class="num">${p ? `<span class="old">${yen(p.price)}</span> → ` : ''}<span class="new">${yen(r.price)}</span>${taxLb}</td>
         </tr>`;
       }).join('')}</table>
-      <div class="notice">「対象商品」が（対象なし）の行は商品マスタに該当が見つからなかった行です。プルダウンで選び直すか、チェックを外してください。</div>`;
+      <div class="notice">「対象商品」が（対象なし）の行は商品マスタに該当が見つからなかった行です。プルダウンで選び直すか、チェックを外してください。<br>
+      読み取った価格は、各商品の<b>登録済みの税区分（税込/税抜）のままの価格</b>として上書きされます。価格変更表と商品の税区分が異なる場合は、その行のチェックを外して手動で修正してください。</div>`;
     $('ai-foot').innerHTML = `
       <button class="btn ghost" onclick="AIP.cancel()">キャンセル</button>
       <button class="btn blue" onclick="AIP.apply()">価格を更新</button>`;
