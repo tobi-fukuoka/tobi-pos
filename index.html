@@ -80,13 +80,14 @@ main{flex:1;overflow:hidden;position:relative}
 }
 .prod-card{
   background:var(--card);border:1px solid var(--line);border-radius:10px;
-  padding:12px 10px;text-align:left;display:flex;flex-direction:column;gap:6px;min-height:84px;
-  box-shadow:0 1px 2px rgba(44,44,42,.05);
+  padding:10px 10px;text-align:left;display:flex;flex-direction:column;gap:3px;min-height:84px;
+  box-shadow:0 1px 2px rgba(44,44,42,.05);overflow:hidden;
 }
 .prod-card:active{background:var(--accent-soft);border-color:var(--accent)}
-.prod-card .nm{font-size:14px;font-weight:600;line-height:1.35}
-.prod-card .pr{margin-top:auto;font-size:15px;color:var(--accent);font-weight:700;font-variant-numeric:tabular-nums}
-.prod-card .ct{font-size:11px;color:var(--sub)}
+.prod-card .nm{font-size:13px;font-weight:600;line-height:1.2;
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word}
+.prod-card .pr{margin-top:auto;font-size:14px;color:var(--accent);font-weight:700;font-variant-numeric:tabular-nums;line-height:1.2}
+.prod-card .ct{font-size:10px;color:var(--sub);line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .grid-empty{grid-column:1/-1;color:var(--sub);text-align:center;padding:40px 10px;font-size:14px;line-height:1.8}
 
 .reg-right{flex:1;display:flex;flex-direction:column;background:var(--card);min-width:300px;max-width:430px}
