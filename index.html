@@ -489,7 +489,8 @@ main{flex:1;overflow:hidden;position:relative}
     <div class="mo-b">
       <div class="field"><label>商品名 *</label><input id="pf-name" placeholder="例：ホルベイン 透明水彩 12色"></div>
       <div class="field"><label>カテゴリ *</label>
-        <input id="pf-cat" placeholder="例：絵具" list="cat-datalist"><datalist id="cat-datalist"></datalist>
+        <select id="pf-cat" onchange="Prod.onCatChange()"></select>
+        <input id="pf-cat-new" placeholder="新しいカテゴリ名を入力（例：額装）" style="margin-top:8px;display:none">
       </div>
       <div class="field"><label>税区分 *</label>
         <div class="seg" style="margin:0">
@@ -535,7 +536,8 @@ main{flex:1;overflow:hidden;position:relative}
     <div class="mo-b">
       <div class="field"><label>商品名（任意・空欄なら「手打ち商品」）</label><input id="mn-name" placeholder="例：額装サービス"></div>
       <div class="field"><label>カテゴリ *</label>
-        <input id="mn-cat" placeholder="例：その他" list="mn-cat-list"><datalist id="mn-cat-list"></datalist>
+        <select id="mn-cat" onchange="Manual.onCatChange()"></select>
+        <input id="mn-cat-new" placeholder="新しいカテゴリ名を入力（例：額装）" style="margin-top:8px;display:none">
       </div>
       <div class="field"><label>税区分 *</label>
         <div class="seg" style="margin:0">

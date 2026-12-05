@@ -227,20 +227,47 @@ const Disc = {
 };
 $('disc-val').addEventListener('input', () => Disc.preview());
 
+/* ---------------- カテゴリ選択ヘルパー ---------------- */
+function populateCatSelect(selectEl, newInputEl, currentValue) {
+  const existing = [...new Set(S.products.map(p => p.category).filter(Boolean))];
+  if (!existing.includes('その他')) existing.push('その他');
+  existing.sort((a, b) => a.localeCompare(b, 'ja'));
+  let html = '<option value="">選択してください</option>';
+  for (const c of existing) {
+    const sel = (c === currentValue) ? ' selected' : '';
+    html += `<option value="${esc(c)}"${sel}>${esc(c)}</option>`;
+  }
+  html += '<option value="__new__">＋ 新規カテゴリを追加…</option>';
+  selectEl.innerHTML = html;
+  newInputEl.style.display = 'none';
+  newInputEl.value = '';
+}
+function handleCatChange(selectEl, newInputEl) {
+  if (selectEl.value === '__new__') {
+    newInputEl.style.display = '';
+    setTimeout(() => newInputEl.focus(), 50);
+  } else {
+    newInputEl.style.display = 'none';
+    newInputEl.value = '';
+  }
+}
+function getCatValue(selectEl, newInputEl) {
+  if (selectEl.value === '__new__') return newInputEl.value.trim();
+  return selectEl.value.trim();
+}
+
 /* ---------------- 手打ち（未登録商品） ---------------- */
 const Manual = {
   taxMode: 'in',
   open() {
     Manual.taxMode = 'in';
     $('mn-name').value = '';
-    $('mn-cat').value = '';
     $('mn-price').value = '';
-    // 既存カテゴリを候補に
-    const dl = [...new Set(S.products.map(p => p.category))];
-    $('mn-cat-list').innerHTML = dl.map(c => `<option value="${esc(c)}">`).join('');
+    populateCatSelect($('mn-cat'), $('mn-cat-new'), '');
     Manual.renderTax(); Manual.preview();
     UI.open('m-manual');
   },
+  onCatChange() { handleCatChange($('mn-cat'), $('mn-cat-new')); },
   setTax(t) { Manual.taxMode = t; Manual.renderTax(); Manual.preview(); },
   renderTax() {
     $('mn-tax-in').classList.toggle('act', Manual.taxMode === 'in');
@@ -254,9 +281,9 @@ const Manual = {
   },
   add() {
     const name = $('mn-name').value.trim() || '手打ち商品';
-    const cat = $('mn-cat').value.trim();
+    const cat = getCatValue($('mn-cat'), $('mn-cat-new'));
     const price = Number($('mn-price').value);
-    if (!cat) { UI.toast('カテゴリを入力してください'); return; }
+    if (!cat) { UI.toast('カテゴリを選択してください'); return; }
     if (!(price > 0)) { UI.toast('金額を入力してください'); return; }
     S.cart.push({ pid: null, name, category: cat, price, taxMode: Manual.taxMode, qty: 1, discType: null, discValue: 0 });
     UI.close('m-manual'); Reg.renderCart();
@@ -340,8 +367,6 @@ const Prod = {
   editId: null,
   render() {
     $('prod-count').textContent = `${S.products.length}件`;
-    const dl = [...new Set(S.products.map(p => p.category))];
-    $('cat-datalist').innerHTML = dl.map(c => `<option value="${esc(c)}">`).join('');
     $('prod-list').innerHTML = S.products.length ? S.products.map(p => {
       const priceLabel = p.taxMode === 'ex'
         ? `${yen(p.price)} <span style="color:var(--sub);font-weight:400">税抜 → ${yen(unitIncl(p.price,'ex'))}</span>`
@@ -359,7 +384,7 @@ const Prod = {
     const p = id ? S.products.find(x => x.id === id) : null;
     $('prod-m-title').textContent = p ? '商品を編集' : '商品を追加';
     $('pf-name').value = p ? p.name : '';
-    $('pf-cat').value = p ? p.category : '';
+    populateCatSelect($('pf-cat'), $('pf-cat-new'), p ? p.category : '');
     $('pf-price').value = p ? p.price : '';
     Prod.taxMode = p ? (p.taxMode || 'in') : 'in';
     Prod.renderTax();
@@ -367,13 +392,14 @@ const Prod = {
     UI.open('m-prod');
   },
   setTax(t) { Prod.taxMode = t; Prod.renderTax(); },
+  onCatChange() { handleCatChange($('pf-cat'), $('pf-cat-new')); },
   renderTax() {
     $('pf-tax-in').classList.toggle('act', Prod.taxMode === 'in');
     $('pf-tax-ex').classList.toggle('act', Prod.taxMode === 'ex');
     $('pf-price-label').textContent = Prod.taxMode === 'ex' ? '価格（税抜・円） *' : '価格（税込・円） *';
   },
   async save() {
-    const name = $('pf-name').value.trim(), cat = $('pf-cat').value.trim();
+    const name = $('pf-name').value.trim(), cat = getCatValue($('pf-cat'), $('pf-cat-new'));
     const price = Number($('pf-price').value);
     if (!name || !cat || !(price >= 0)) { UI.toast('商品名・カテゴリ・価格を入力してください'); return; }
     const taxMode = Prod.taxMode;
